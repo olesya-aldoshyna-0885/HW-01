@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+/* "Cinema Night" theme */
+@theme {
+  --color-night: #0b0a08;
+  --color-panel: #17140f;
+  --color-gold: #f2b233;
+  --color-cream: #f5efe2;
+  --shadow-glow: 0 0 0 1px #f2b233, 0 0 28px 4px rgb(242 178 51 / 0.45);
+}
+
+body {
+  background-color: var(--color-night);
+  color: var(--color-cream);
+}
