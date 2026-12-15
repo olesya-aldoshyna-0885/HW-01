@@ -5,6 +5,9 @@ const PAGES_TO_LOAD = 15
 const BATCH_SIZE = 4
 const SHOWS_LIMIT = 20
 const TIMEOUT_MS = 20000
+export const SEARCH_PAGE_SIZE = 10 // TVmaze search returns at most 10 shows
+// Where the catalog scan for further search results starts.
+export const SEARCH_START = { nextPage: 0, lastPage: null, pending: [] }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -77,6 +80,16 @@ async function getPages(pages, signal) {
   }
 }
 
+async function getLastPage(signal) {
+  const updates = await getJson('/updates/shows', signal)
+  // Not Math.max(...ids): there are too many IDs to pass as function arguments.
+  const maxId = Object.keys(updates).reduce(
+    (max, id) => Math.max(max, Number(id)),
+    0,
+  )
+  return Math.floor(maxId / IDS_PER_PAGE)
+}
+
 // Adding ?error to the page address simulates a failed request.
 async function simulateErrorIfRequested() {
   if (new URLSearchParams(window.location.search).has('error')) {
@@ -88,13 +101,7 @@ async function simulateErrorIfRequested() {
 export async function fetchNewestShows(signal) {
   await simulateErrorIfRequested()
 
-  const updates = await getJson('/updates/shows', signal)
-  // Not Math.max(...ids): there are too many IDs to pass as function arguments.
-  const maxId = Object.keys(updates).reduce(
-    (max, id) => Math.max(max, Number(id)),
-    0,
-  )
-  const lastPage = Math.floor(maxId / IDS_PER_PAGE)
+  const lastPage = await getLastPage(signal)
   const pages = Array.from({ length: PAGES_TO_LOAD }, (_, i) => lastPage - i)
 
   const shows = await getPages(pages, signal)
@@ -111,4 +118,49 @@ export async function fetchNewestShows(signal) {
     )
     .sort((a, b) => b.premiered.localeCompare(a.premiered))
     .slice(0, SHOWS_LIMIT)
+}
+
+// TVmaze's own search: fuzzy, at most 10 results, no further pages.
+export async function searchShows(query, signal) {
+  const results = await getJson(
+    `/search/shows?q=${encodeURIComponent(query)}`,
+    signal,
+  )
+  return results.map((result) => result.show)
+}
+
+// The next results after TVmaze's search: scans the whole catalog, in ID order,
+// for titles containing `query`, until there are enough for one page.
+// `position` is not changed, so a failed call can be repeated with it.
+export async function findMoreShows({
+  query,
+  position,
+  excludeIds,
+  signal,
+  onProgress,
+}) {
+  const lastPage = position.lastPage ?? (await getLastPage(signal))
+  const text = query.toLowerCase()
+  let { nextPage, pending } = position
+
+  while (pending.length < SEARCH_PAGE_SIZE && nextPage <= lastPage) {
+    const length = Math.min(BATCH_SIZE, lastPage - nextPage + 1)
+    const pages = Array.from({ length }, (_, i) => nextPage + i)
+    const shows = await getPages(pages, signal)
+    pending = pending.concat(
+      shows.filter(
+        (show) =>
+          !excludeIds.has(show.id) && show.name.toLowerCase().includes(text),
+      ),
+    )
+    nextPage += length
+    onProgress({ checked: nextPage, total: lastPage + 1 })
+  }
+
+  const rest = pending.slice(SEARCH_PAGE_SIZE)
+  return {
+    shows: pending.slice(0, SEARCH_PAGE_SIZE),
+    position: { nextPage, lastPage, pending: rest },
+    done: nextPage > lastPage && rest.length === 0,
+  }
 }
