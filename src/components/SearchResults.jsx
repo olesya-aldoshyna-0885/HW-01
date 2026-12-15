@@ -65,7 +65,9 @@ export default function SearchResults({ query }) {
 
   const { status, pages, index, position, done, progress, details } = state
   const isLastPage = index >= pages.length - 1
-  const hasPagination = pages.length > 1 || (pages.length === 1 && !done)
+  // A full first page is what offers "Next", and the buttons stay from then on.
+  const hasPagination = pages[0]?.length === SEARCH_PAGE_SIZE
+  const noMoreMatches = hasPagination && done && isLastPage
 
   const load = (nextRequest) => {
     setState((s) => ({ ...s, status: 'loading', progress: undefined }))
@@ -77,7 +79,8 @@ export default function SearchResults({ query }) {
 
   const next = () => {
     if (!isLastPage) return showPage(index + 1)
-    load({ position, excludeIds: new Set(pages[0].map((show) => show.id)) })
+    const shown = new Set(pages.flat().map((show) => show.id))
+    load({ position, excludeIds: shown })
   }
 
   return (
@@ -112,10 +115,7 @@ export default function SearchResults({ query }) {
         </nav>
       )}
 
-      {pages.length > 1 && done && isLastPage && (
-        <p className="mt-3 text-center text-cream/70">No more matches.</p>
-      )}
-      {pages.length === 1 && done && pages[0].length === SEARCH_PAGE_SIZE && (
+      {noMoreMatches && (
         <p className="mt-3 text-center text-cream/70">No more matches.</p>
       )}
 
